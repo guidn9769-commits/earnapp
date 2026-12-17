@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ইউজার শুধু নিজের তথ্য পড়তে পারবে; লিখতে কখনোই নয়
+    // (সব লেখা সার্ভার API দিয়ে হয়, তাই ব্যালেন্স ক্লায়েন্ট থেকে বদলানো অসম্ভব)
+    match /users/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /txns/{id} {
+      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /withdrawals/{id} {
+      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+
+    // কাজের তালিকা ও অফারওয়াল: লগইন করা সবাই পড়তে পারবে
+    match /tasks/{id} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    match /config/{id} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    // ledger, numbers ইত্যাদি সম্পূর্ণ সার্ভারের জন্য, ক্লায়েন্ট দেখতেই পারবে না
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
