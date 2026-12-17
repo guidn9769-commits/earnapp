@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>অ্যাডমিন প্যানেল</title>
+<script src="/config.js"></script>
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--line:#334155;--txt:#e2e8f0;--mute:#94a3b8;--pri:#0a7cff;--ok:#22c55e;--bad:#ef4444}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,"Noto Sans Bengali",sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+  button{font:inherit;border:0;border-radius:8px;padding:8px 12px;background:var(--pri);color:#fff;cursor:pointer;margin:2px}
+  button.sec{background:#334155}button.bad{background:var(--bad)}button.ok{background:var(--ok);color:#052e16}
+  input,textarea{font:inherit;width:100%;padding:9px;border-radius:8px;border:1px solid var(--line);background:#0b1220;color:var(--txt);margin:4px 0}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.tabs button.on{background:var(--pri)}.tabs button{background:#334155}
+  .mute{color:var(--mute);font-size:13px}.row{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+  .hide{display:none!important}code{background:#0b1220;padding:2px 5px;border-radius:5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h2>অ্যাডমিন প্যানেল</h2>
+
+  <div id="login" class="card">
+    <p class="mute">শুধু ADMIN_EMAILS-এ থাকা Google ইমেইল ঢুকতে পারবে।</p>
+    <button id="btnLogin">Google দিয়ে লগইন</button>
+  </div>
+
+  <div id="main" class="hide">
+    <div class="row mute"><span id="me"></span><button class="sec" id="btnOut">লগআউট</button></div>
+    <div class="tabs">
+      <button data-t="wd" class="on">উইথড্র</button>
+      <button data-t="rv">রিভিউ</button>
+      <button data-t="tk">কাজ যোগ</button>
+      <button data-t="ow">অফারওয়াল</button>
+      <button data-t="us">ইউজার</button>
+    </div>
+
+    <section id="t-wd"></section>
+    <section id="t-rv" class="hide"></section>
+
+    <section id="t-tk" class="hide">
+      <div class="card">
+        <b>নতুন কাজ</b>
+        <input id="tkTitle" placeholder="কাজের নাম">
+        <input id="tkNote" placeholder="ছোট বিবরণ (ঐচ্ছিক)">
+        <input id="tkNet" placeholder="নেটওয়ার্ক (যেমন MyLead)">
+        <input id="tkReward" inputmode="decimal" placeholder="আনুমানিক রিওয়ার্ড (টাকা, ইউজারকে দেখাবে)">
+        <input id="tkUrl" placeholder="https://... লিংকে ইউজার আইডির জায়গায় {uid} লিখুন">
+        <button id="btnTask">যোগ করুন</button>
+        <div class="mute">উদাহরণ: <code>https://offers.example.com/?sub1={uid}</code></div>
+      </div>
+      <div id="taskList"></div>
+    </section>
+
+    <section id="t-ow" class="hide">
+      <div class="card">
+        <b>অফারওয়াল লিংক</b>
+        <div class="mute">প্রতি লাইনে: <code>নাম | https://লিংক?user={uid}</code></div>
+        <textarea id="owText" rows="7"></textarea>
+        <button id="btnOw">সেভ</button>
+      </div>
+    </section>
+
+    <section id="t-us" class="hide">
+      <div class="card">
+        <input id="usUid" placeholder="ইউজারের UID (উইথড্র লিস্টে দেখা যায়)">
+        <button id="btnUser">খুঁজুন</button>
+      </div>
+      <div id="usOut"></div>
+    </section>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signOut }
+  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+
+const $ = (id) => document.getElementById(id);
+const auth = getAuth(initializeApp(window.FIREBASE_CONFIG));
+
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return e;
+}
+const when = (ms) => ms ? new Date(ms).toLocaleString("bn-BD") : "";
+
+async function api(body) {
+  const token = await auth.currentUser.getIdToken();
+  const r = await fetch("/api/admin", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "error");
+  return j;
+}
+const run = async (fn) => { try { await fn(); } catch (e) { alert(e.message); } };
+
+$("btnLogin").onclick = () => run(() => signInWithPopup(auth, new GoogleAuthProvider()));
+$("btnOut").onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, async (u) => {
+  if (!u) { $("login").classList.remove("hide"); $("main").classList.add("hide"); return; }
+  try { await refresh(); } catch (e) { alert(e.message); signOut(auth); return; }
+  $("me").textContent = u.email;
+  $("login").classList.add("hide"); $("main").classList.remove("hide");
+});
+
+async function refresh() {
+  const d = await api({ action: "list" });
+
+  const wd = $("t-wd"); wd.replaceChildren(h("div", { class: "mute" }, `পেন্ডিং: ${d.withdrawals.length}টি`));
+  d.withdrawals.forEach((w) => wd.append(h("div", { class: "card" },
+    h("div", { class: "row" }, h("b", {}, `${w.amount} ৳ → ${w.method === "bkash" ? "বিকাশ" : "নগদ"} ${w.number}`), h("span", { class: "mute" }, when(w.at))),
+    h("div", { class: "mute" }, "UID: " + w.uid),
+    h("input", { placeholder: "TrxID / কারণ", id: "n_" + w.id }),
+    h("button", { class: "ok", onclick: () => run(async () => { await api({ action: "payWithdrawal", id: w.id, trxId: $("n_" + w.id).value }); await refresh(); }) }, "পাঠিয়েছি ✓"),
+    h("button", { class: "bad", onclick: () => run(async () => { await api({ action: "rejectWithdrawal", id: w.id, reason: $("n_" + w.id).value }); await refresh(); }) }, "বাতিল (টাকা ফেরত)"),
+    h("button", { class: "sec", onclick: () => { $("usUid").value = w.uid; tab("us"); $("btnUser").click(); } }, "ইউজার দেখুন")
+  )));
+
+  const rv = $("t-rv"); rv.replaceChildren(h("div", { class: "mute" }, "বড় অঙ্কের ক্রেডিট এখানে আটকে থাকে, যাচাই করে অনুমোদন দিন"));
+  d.reviews.forEach((r) => rv.append(h("div", { class: "card row" },
+    h("div", {}, h("b", {}, r.bdt + " ৳"), h("div", { class: "mute" }, `${r.net} · ${r.uid} · ${when(r.at)}`)),
+    h("div", {},
+      h("button", { class: "ok", onclick: () => run(async () => { await api({ action: "approveReview", id: r.id }); await refresh(); }) }, "অনুমোদন"),
+      h("button", { class: "bad", onclick: () => run(async () => { await api({ action: "rejectReview", id: r.id }); await refresh(); }) }, "বাতিল"))
+  )));
+
+  const tl = $("taskList"); tl.replaceChildren();
+  d.tasks.forEach((t) => tl.append(h("div", { class: "card row" },
+    h("div", {}, h("b", {}, t.title), h("div", { class: "mute" }, `${t.network || ""} · ~${t.reward} ৳ · ${t.active ? "চালু" : "বন্ধ"}`)),
+    h("div", {},
+      h("button", { class: "sec", onclick: () => run(async () => { await api({ action: "toggleTask", id: t.id, active: !t.active }); await refresh(); }) }, t.active ? "বন্ধ করুন" : "চালু করুন"),
+      h("button", { class: "bad", onclick: () => confirm("মুছবেন?") && run(async () => { await api({ action: "delTask", id: t.id }); await refresh(); }) }, "মুছুন"))
+  )));
+
+  $("owText").value = d.offerwalls.map((o) => `${o.name} | ${o.url}`).join("\n");
+}
+
+$("btnTask").onclick = () => run(async () => {
+  await api({ action: "addTask", title: $("tkTitle").value, note: $("tkNote").value, network: $("tkNet").value, reward: $("tkReward").value, url: $("tkUrl").value });
+  ["tkTitle", "tkNote", "tkNet", "tkReward", "tkUrl"].forEach((i) => $(i).value = "");
+  await refresh();
+});
+
+$("btnOw").onclick = () => run(async () => {
+  const list = $("owText").value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+    const i = l.indexOf("|"); return { name: l.slice(0, i).trim(), url: l.slice(i + 1).trim() };
+  });
+  await api({ action: "setOfferwalls", list });
+  alert("সেভ হয়েছে");
+});
+
+$("btnUser").onclick = () => run(async () => {
+  const d = await api({ action: "userInfo", uid: $("usUid").value.trim() });
+  const o = $("usOut"); o.replaceChildren();
+  const u = d.user || {};
+  o.append(h("div", { class: "card" },
+    h("b", {}, `${u.name || d.email || "—"}  ${u.banned ? "(ব্লকড)" : ""}`),
+    h("div", { class: "mute" }, `ইমেইল: ${d.email || "—"}`),
+    h("div", {}, `ব্যালেন্স: ${(u.balance || 0).toFixed(2)} ৳ · মোট আয়: ${(u.lifetime || 0).toFixed(2)} ৳`),
+    h("button", { class: u.banned ? "ok" : "bad", onclick: () => run(async () => { await api({ action: "ban", uid: $("usUid").value.trim(), banned: !u.banned }); $("btnUser").click(); }) }, u.banned ? "আনব্লক" : "ব্লক করুন")));
+  d.txns.sort((a, b) => (b.at || 0) - (a.at || 0)).forEach((t) =>
+    o.append(h("div", { class: "card row" }, h("span", {}, `${t.type === "reversal" ? "−" : "+"}${t.bdt} ৳ (${t.net})`), h("span", { class: "mute" }, `${t.status} · ${when(t.at)}`))));
+});
+
+function tab(k) {
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x.dataset.t === k));
+  ["wd", "rv", "tk", "ow", "us"].forEach((x) => $("t-" + x).classList.toggle("hide", x !== k));
+}
+document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => tab(b.dataset.t));
+</script>
+</body>
+</html>

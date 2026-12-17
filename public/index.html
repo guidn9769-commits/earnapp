@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>টাকা আয় অ্যাপ</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0a7cff">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="/config.js"></script>
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--line:#334155;--txt:#e2e8f0;--mute:#94a3b8;--pri:#0a7cff;--ok:#22c55e;--bad:#ef4444;--warn:#f59e0b}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,"Noto Sans Bengali",sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+  .wrap{max-width:560px;margin:0 auto;padding:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+  .hero{background:linear-gradient(135deg,#0a7cff,#6d28d9);border:0}
+  .hero small{opacity:.85}.hero .bal{font-size:34px;font-weight:700;margin:4px 0}
+  button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--pri);color:#fff;cursor:pointer}
+  button.sec{background:#334155}button:disabled{opacity:.5}
+  input,select{font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:#0b1220;color:var(--txt);margin:6px 0}
+  .tabs{display:flex;gap:6px;margin:10px 0}.tabs button{flex:1;background:#334155}.tabs button.on{background:var(--pri)}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .mute{color:var(--mute);font-size:13px}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+  .hide{display:none!important}
+  #wall{position:fixed;inset:0;background:var(--bg);z-index:10;display:flex;flex-direction:column}
+  #wall .bar{display:flex;gap:8px;padding:10px;background:var(--card)}
+  #wall iframe{flex:1;border:0;width:100%;background:#fff}
+  #msg{position:fixed;left:12px;right:12px;bottom:16px;padding:12px;border-radius:12px;background:#111827;border:1px solid var(--line);z-index:20}
+  .center{text-align:center;padding-top:15vh}
+</style>
+</head>
+<body>
+
+<div id="login" class="wrap center hide">
+  <img src="/icon-192.png" width="96" height="96" alt="" style="border-radius:22px">
+  <h2>টাকা আয় অ্যাপ</h2>
+  <p class="mute">কাজ করুন, ৫০ টাকা হলে বিকাশ/নগদে তুলুন</p>
+  <button id="btnGoogle">Google দিয়ে লগইন</button>
+  <p id="loginInfo" class="mute"></p>
+</div>
+
+<div id="app" class="wrap hide">
+  <div class="card hero">
+    <div class="row"><small id="who"></small><button id="btnOut" class="sec" style="padding:4px 10px">লগআউট</button></div>
+    <div class="bal"><span id="bal">0</span> ৳</div>
+    <small>ন্যূনতম উইথড্র ৫০ টাকা</small>
+  </div>
+
+  <div class="tabs">
+    <button data-t="work" class="on">কাজ</button>
+    <button data-t="wd">উইথড্র</button>
+    <button data-t="hist">ইতিহাস</button>
+  </div>
+
+  <section id="t-work">
+    <div class="card"><b>অফারওয়াল</b>
+      <div class="mute">কাজ শেষ হলে টাকা নিজে নিজেই যোগ হবে (কিছু কাজে কয়েক মিনিট থেকে কয়েক দিন লাগে)</div>
+      <div id="walls" style="margin-top:8px"></div>
+    </div>
+    <div id="tasks"></div>
+  </section>
+
+  <section id="t-wd" class="hide">
+    <div class="card">
+      <b>টাকা তুলুন</b>
+      <select id="wdMethod"><option value="bkash">বিকাশ</option><option value="nagad">নগদ</option></select>
+      <input id="wdNum" inputmode="numeric" maxlength="11" placeholder="01XXXXXXXXX (পার্সোনাল নম্বর)">
+      <button id="btnWd" style="width:100%">উইথড্র রিকোয়েস্ট</button>
+      <p class="mute">পুরো ব্যালেন্স একসাথে যাবে। অ্যাডমিন যাচাই করে পাঠাবেন। একটি নম্বর শুধু একটি অ্যাকাউন্টে চলবে। ২৪ ঘণ্টায় একবার।</p>
+    </div>
+    <div id="wdList"></div>
+  </section>
+
+  <section id="t-hist" class="hide"><div id="txList"></div></section>
+</div>
+
+<div id="wall" class="hide">
+  <div class="bar">
+    <button id="wallClose" class="sec">← ফিরুন</button>
+    <button id="wallOpen" class="sec">নতুন ট্যাবে খুলুন</button>
+  </div>
+  <iframe id="wallFrame" referrerpolicy="no-referrer"></iframe>
+</div>
+
+<div id="msg" class="hide"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signInWithCustomToken, signOut }
+  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { getFirestore, doc, onSnapshot, getDoc, getDocs, collection, query, where }
+  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+const $ = (id) => document.getElementById(id);
+const tg = window.Telegram?.WebApp;
+const inTelegram = !!(tg && tg.initData);
+if (tg) { tg.ready(); tg.expand(); }
+
+const app = initializeApp(window.FIREBASE_CONFIG);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return e;
+}
+
+let msgTimer;
+function toast(text, kind = "") {
+  const m = $("msg"); m.textContent = text; m.className = kind; m.classList.remove("hide");
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => m.classList.add("hide"), 4000);
+}
+
+async function api(path, body) {
+  const token = await auth.currentUser.getIdToken();
+  const r = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify(body || {}),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "সমস্যা হয়েছে");
+  return j;
+}
+
+// ---------- লগইন ----------
+$("btnGoogle").onclick = async () => {
+  try { await signInWithPopup(auth, new GoogleAuthProvider()); }
+  catch (e) { toast("লগইন হয়নি: " + (e.code || e.message)); }
+};
+$("btnOut").onclick = () => signOut(auth);
+
+let triedTelegram = false;
+onAuthStateChanged(auth, async (user) => {
+  if (user) { $("login").classList.add("hide"); $("app").classList.remove("hide"); start(user); return; }
+  $("app").classList.add("hide");
+  if (inTelegram && !triedTelegram) {
+    triedTelegram = true;
+    try {
+      const r = await fetch("/api/auth-telegram", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: tg.initData }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error);
+      await signInWithCustomToken(auth, j.token);
+      return;
+    } catch (e) { $("loginInfo").textContent = "টেলিগ্রাম লগইন ব্যর্থ: " + e.message; }
+  }
+  $("login").classList.remove("hide");
+});
+
+// ---------- মূল অ্যাপ ----------
+let started = null;
+function start(user) {
+  if (started === user.uid) return;
+  started = user.uid;
+  $("who").textContent = user.displayName || user.email || user.uid;
+  if (inTelegram) $("btnOut").classList.add("hide");
+
+  onSnapshot(doc(db, "users", user.uid), (s) => {
+    const d = s.data() || {};
+    $("bal").textContent = (d.balance || 0).toFixed(2);
+    if (d.banned) toast("আপনার অ্যাকাউন্ট ব্লক করা হয়েছে", "bad");
+  });
+  loadWork(user.uid);
+  loadLists(user.uid);
+}
+
+function openLink(url) {
+  if (tg?.openLink) tg.openLink(url); else window.open(url, "_blank", "noopener");
+}
+
+async function loadWork(uid) {
+  const fill = (u) => u.replaceAll("{uid}", encodeURIComponent(uid));
+
+  const cfg = await getDoc(doc(db, "config", "offerwalls"));
+  const walls = $("walls"); walls.replaceChildren();
+  const list = cfg.exists() ? cfg.data().list || [] : [];
+  if (!list.length) walls.append(h("div", { class: "mute" }, "এখনো কোনো অফারওয়াল যোগ হয়নি"));
+  list.forEach((o) => walls.append(h("button", {
+    style: "margin:4px 6px 4px 0",
+    onclick: () => { $("wallFrame").src = fill(o.url); $("wallOpen").onclick = () => openLink(fill(o.url)); $("wall").classList.remove("hide"); },
+  }, o.name)));
+
+  const snap = await getDocs(collection(db, "tasks"));
+  const box = $("tasks"); box.replaceChildren();
+  snap.docs.map((d) => d.data()).filter((t) => t.active).sort((a, b) => (b.reward || 0) - (a.reward || 0))
+    .forEach((t) => box.append(h("div", { class: "card" },
+      h("div", { class: "row" },
+        h("div", {}, h("b", {}, t.title), h("div", { class: "mute" }, t.note || t.network || "")),
+        h("div", { style: "text-align:right" }, h("div", { class: "ok" }, "~" + (t.reward || 0) + " ৳"),
+          h("button", { style: "margin-top:4px", onclick: () => openLink(fill(t.url)) }, "শুরু")))
+    )));
+}
+$("wallClose").onclick = () => { $("wall").classList.add("hide"); $("wallFrame").src = "about:blank"; };
+
+async function loadLists(uid) {
+  const [tx, wd] = await Promise.all([
+    getDocs(query(collection(db, "txns"), where("uid", "==", uid))),
+    getDocs(query(collection(db, "withdrawals"), where("uid", "==", uid))),
+  ]);
+  const when = (d) => d.at?.toDate ? d.at.toDate().toLocaleString("bn-BD") : "";
+  const stTx = { credited: ["যোগ হয়েছে", "ok"], review: ["যাচাই চলছে", "warn"], rejected: ["বাতিল", "bad"], reversed: ["রিভার্স", "bad"] };
+  const stWd = { pending: ["পেন্ডিং", "warn"], paid: ["পাঠানো হয়েছে", "ok"], rejected: ["বাতিল (টাকা ফেরত)", "bad"] };
+
+  const a = $("txList"); a.replaceChildren();
+  const txs = tx.docs.map((d) => d.data()).sort((x, y) => (y.at?.seconds || 0) - (x.at?.seconds || 0));
+  if (!txs.length) a.append(h("div", { class: "mute" }, "এখনো কোনো আয় নেই"));
+  txs.forEach((t) => { const [l, c] = stTx[t.status] || [t.status, ""];
+    a.append(h("div", { class: "card row" }, h("div", {}, h("b", {}, (t.type === "reversal" ? "−" : "+") + t.bdt + " ৳"), h("div", { class: "mute" }, when(t))), h("span", { class: c }, l))); });
+
+  const w = $("wdList"); w.replaceChildren();
+  wd.docs.map((d) => d.data()).sort((x, y) => (y.at?.seconds || 0) - (x.at?.seconds || 0)).forEach((t) => {
+    const [l, c] = stWd[t.status] || [t.status, ""];
+    w.append(h("div", { class: "card row" }, h("div", {}, h("b", {}, t.amount + " ৳ → " + (t.method === "bkash" ? "বিকাশ" : "নগদ")), h("div", { class: "mute" }, when(t))), h("span", { class: c }, l)));
+  });
+}
+
+$("btnWd").onclick = async (ev) => {
+  const b = ev.currentTarget; b.disabled = true;
+  try {
+    await api("/api/withdraw", { method: $("wdMethod").value, number: $("wdNum").value.trim() });
+    toast("রিকোয়েস্ট পাঠানো হয়েছে", "ok");
+    await loadLists(auth.currentUser.uid);
+  } catch (e) { toast(e.message, "bad"); }
+  b.disabled = false;
+};
+
+document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  ["work", "wd", "hist"].forEach((k) => $("t-" + k).classList.toggle("hide", k !== b.dataset.t));
+  if (b.dataset.t !== "work" && auth.currentUser) loadLists(auth.currentUser.uid);
+});
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+</script>
+</body>
+</html>
